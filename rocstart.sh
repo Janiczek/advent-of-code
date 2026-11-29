@@ -14,4 +14,4 @@ mkdir -p "$(dirname ${OUTPUT})"
 cp "${INPUT}" "${OUTPUT}"
 gsed -i "s/inputXXX.txt/${PUZZLE_FILE}/g" "${OUTPUT}"
 
-./watch-roc.sh "${YEAR}" "${DAY}"
+./rocwatch.sh "${YEAR}" "${DAY}"
