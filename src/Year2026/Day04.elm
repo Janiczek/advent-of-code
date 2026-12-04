@@ -195,13 +195,28 @@ splitToCartesianProduct barcode =
   -- , [G]
   -- , [B]
   -- , [R,O,Y,G,B,V] -- instead of [X]
+  --        optimization: only the colors seen in the barcode
   -- , [R]
   -- ]
+  let
+    colorsInBarcode_ =
+      barcode
+        |> List.Extra.unique
+        |> List.filter ((/=) X)
+
+    colorsInBarcode =
+      if List.isEmpty colorsInBarcode_ then
+        [ R ]
+
+      else
+        colorsInBarcode_
+  in
   barcode
     |> List.map
         (\c ->
           if c == X then
-            [ R, O, Y, G, B, V ]
+            -- [R,O,Y,G,B,V]
+            colorsInBarcode
 
           else
             [ c ]
