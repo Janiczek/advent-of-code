@@ -14,26 +14,12 @@ import Set exposing (Set)
 -- 1. TYPES (what is the best representation of the problem?)
 
 
-type alias Barcode =
-  List Color
-
-
-type Color
-  = R
-  | O
-  | Y
-  | G
-  | B
-  | V
-  | X
-
-
 type alias Input1 =
-  List Barcode
+  List (List Char)
 
 
 type alias Input2 =
-  List Barcode
+  List (List Char)
 
 
 type alias Output1 =
@@ -48,71 +34,11 @@ type alias Output2 =
 -- 2. PARSE (mangle the input string into the representation we decided on)
 
 
-parseColor : Char -> Color
-parseColor c =
-  case c of
-    'r' ->
-      R
-
-    'o' ->
-      O
-
-    'y' ->
-      Y
-
-    'g' ->
-      G
-
-    'b' ->
-      B
-
-    'v' ->
-      V
-
-    '?' ->
-      X
-
-    _ ->
-      Debug.todo "weird input"
-
-
-colorToChar : Color -> Char
-colorToChar c =
-  case c of
-    R ->
-      'r'
-
-    O ->
-      'o'
-
-    Y ->
-      'y'
-
-    G ->
-      'g'
-
-    B ->
-      'b'
-
-    V ->
-      'v'
-
-    X ->
-      '?'
-
-
-parseBarcode : String -> Barcode
-parseBarcode line =
-  line
-    |> String.toList
-    |> List.map parseColor
-
-
 parse1 : String -> Input1
 parse1 string =
   string
     |> String.lines
-    |> List.map parseBarcode
+    |> List.map String.toList
 
 
 parse2 : String -> Input2
@@ -127,161 +53,145 @@ parse2 string =
 compute1 : Input1 -> Output1
 compute1 input =
   input
-    |> List.map computeBarcode1
+    |> List.map computeBarcode
     |> List.sum
-
-
-computeBarcode1 : Barcode -> Int
-computeBarcode1 barcode =
-  let
-    maxLength : Int
-    maxLength =
-      List.length barcode
-  in
-  barcode
-    |> findVariants
-    --|> Set.fromList
-    --|> Set.toList
-    |> walkVariants 1 maxLength barcode
-
-
-walkVariants : Int -> Int -> Barcode -> List String -> Int
-walkVariants length maxLength barcode variants =
-  if length > maxLength then
-    Debug.todo ("didn't find a program for " ++ Debug.toString barcode)
-
-  else if tryLength Set.empty length variants barcode then
-    length
-
-  else
-    walkVariants (length + 1) maxLength barcode variants
-
-
-tryLength : Set String -> Int -> List String -> Barcode -> Bool
-tryLength seenPrograms length variants barcode =
-  case variants of
-    [] ->
-      False
-
-    v :: vs ->
-      let
-        prefix =
-          String.left length v
-      in
-      if tryAtBarcode barcode prefix then
-        True
-
-      else
-        tryLength
-          (Set.insert v seenPrograms)
-          length
-          vs
-          barcode
-
-
-findVariants : Barcode -> List String
-findVariants barcode =
-  barcode
-    |> splitToCartesianProduct
-    |> stackSafeCartesianProduct
-    |> List.map barcodeToProgram
-
-
-splitToCartesianProduct : Barcode -> List Barcode
-splitToCartesianProduct barcode =
-  -- for rgb?r:
-  -- List.Extra.cartesianProduct
-  -- [ [R]
-  -- , [G]
-  -- , [B]
-  -- , [R,O,Y,G,B,V] -- instead of [X]
-  --        optimization: only the colors seen in the barcode
-  -- , [R]
-  -- ]
-  let
-    colorsInBarcode_ =
-      barcode
-        |> List.Extra.unique
-        |> List.filter ((/=) X)
-
-    colorsInBarcode =
-      if List.isEmpty colorsInBarcode_ then
-        [ R ]
-
-      else
-        colorsInBarcode_
-  in
-  barcode
-    |> List.map
-        (\c ->
-          if c == X then
-            -- [R,O,Y,G,B,V]
-            colorsInBarcode
-
-          else
-            [ c ]
-        )
-
-
-barcodeToProgram : Barcode -> String
-barcodeToProgram barcode =
-  barcode
-    |> List.map colorToChar
-    |> String.fromList
-
-
-makePrefixes : String -> List String
-makePrefixes program =
-  program
-    |> String.toList
-    |> List.Extra.inits
-    |> List.drop 1
-    |> List.map String.fromList
-
-
-tryAtBarcode : Barcode -> String -> Bool
-tryAtBarcode barcode program =
-  let
-    go : Barcode -> String -> Bool
-    go todoBarcode currentProgram =
-      case ( todoBarcode, String.uncons currentProgram ) of
-        ( [], _ ) ->
-          True
-
-        ( _, Nothing ) ->
-          go todoBarcode program
-
-        ( c :: cs, Just ( instr, restOfProgram ) ) ->
-          if instr == '?' then
-            Debug.todo "? in a program"
-
-          else if c == X then
-            go cs restOfProgram
-
-          else if colorToChar c == instr then
-            go cs restOfProgram
-
-          else
-            False
-  in
-  go barcode program
 
 
 compute2 : Input2 -> Output2
 compute2 input =
   input
     |> List.concat
-    |> computeBarcode1
+    |> computeBarcode
 
 
-stackSafeCartesianProduct : List (List a) -> List (List a)
-stackSafeCartesianProduct ll =
-  List.foldr
-    (\xs xss ->
-      List.Extra.lift2 (::) xs xss
-    )
-    [ [] ]
-    ll
+computeBarcode : List Char -> Int
+computeBarcode barcode =
+  let
+    maxLength : Int
+    maxLength =
+      List.length barcode
+  in
+  tryLength 1 maxLength barcode
+
+
+tryLength : Int -> Int -> List Char -> Int
+tryLength len maxLen barcode =
+  if len > maxLen then
+    Debug.todo ("didn't find a program for " ++ Debug.toString barcode)
+
+  else
+    -- if we split the barcode into items of this length, do they all agree?
+    let
+      aligned =
+        barcode
+          |> safeGreedyGroupsOf len
+          |> greedyTranspose
+    in
+    if List.all isGroupGood aligned then
+      len
+
+    else
+      tryLength (len + 1) maxLen barcode
+
+
+isGroupGood : List Char -> Bool
+isGroupGood group =
+  group
+    |> Set.fromList
+    |> Set.remove '?'
+    |> Set.size
+    |> -- 0 if it was ?, 1 if it was ? and something else
+       (\size -> size < 2)
+
+
+greedyTranspose : List (List a) -> List (List a)
+greedyTranspose listOfLists =
+  List.foldr zipCons [] listOfLists
+
+
+zipCons : List a -> List (List a) -> List (List a)
+zipCons row acc =
+  case ( row, acc ) of
+    ( [], _ ) ->
+      acc
+
+    ( x :: xs, [] ) ->
+      [ x ] :: zipCons xs []
+
+    ( x :: xs, a :: as_ ) ->
+      (x :: a) :: zipCons xs as_
+
+
+{-| Greedily split list into groups of length `size`. The last group of
+elements will be included regardless of whether there are enough elements in
+the list to completely fill it. This is equivalent to calling
+`greedyGroupsOfWithStep` with the same `size` and `step`.
+
+    greedyGroupsOf 3 (List.range 1 10)
+    --> [ [ 1, 2, 3 ], [ 4, 5, 6 ], [ 7, 8, 9 ], [ 10 ] ]
+
+-}
+safeGreedyGroupsOf : Int -> List a -> List (List a)
+safeGreedyGroupsOf size xs =
+  safeGreedyGroupsOfWithStep size size xs
+
+
+{-| Greedily split list into groups of length `size` at offsets `step` apart.
+The last group of elements will be included regardless of whether there are
+enough elements in the list to completely fill it. (See `groupsOfWithStep`
+for the non-greedy version of this function).
+
+    greedyGroupsOfWithStep 4 4 (List.range 1 10)
+    --> [ [ 1, 2, 3, 4 ], [ 5, 6, 7, 8 ], [ 9, 10 ] ]
+
+    greedyGroupsOfWithStep 3 2 (List.range 1 6)
+    --> [ [ 1, 2, 3 ], [ 3, 4, 5 ], [ 5, 6 ] ]
+
+    greedyGroupsOfWithStep 3 6 (List.range 1 20)
+    --> [ [ 1, 2, 3 ], [ 7, 8, 9 ], [ 13, 14, 15 ], [ 19, 20 ] ]
+
+If `step == size`, every element will appear in exactly one group. If
+`step < size`, there will be an overlap between groups. If `step > size`, some
+elements will be skipped and not appear in any groups.
+
+-}
+safeGreedyGroupsOfWithStep : Int -> Int -> List a -> List (List a)
+safeGreedyGroupsOfWithStep size step list =
+  if size <= 0 || step <= 0 then
+    []
+
+  else
+    let
+      go : List a -> List (List a) -> List (List a)
+      go xs acc =
+        if List.isEmpty xs then
+          List.reverse acc
+
+        else
+          go
+            (List.drop step xs)
+            (takeTailRec size xs :: acc)
+    in
+    go list []
+
+
+takeTailRec : Int -> List a -> List a
+takeTailRec n list =
+  List.reverse (takeReverse n list [])
+
+
+takeReverse : Int -> List a -> List a -> List a
+takeReverse n list kept =
+  if n <= 0 then
+    kept
+
+  else
+    case list of
+      [] ->
+        kept
+
+      x :: xs ->
+        takeReverse (n - 1) xs (x :: kept)
 
 
 
