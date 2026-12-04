@@ -1,7 +1,7 @@
 import os
 from collections import namedtuple
 Tree = namedtuple('Tree',['w','h','blocks','grid'])
-Block = namedtuple('Block',['w','h','cells','index'])
+Block = namedtuple('Block',['w','h','cells','index','n'])
 
 def parse_tree(tree):
     fields = tree.split(" ")
@@ -16,7 +16,8 @@ def parse_block(index, block):
         for x,cell in enumerate(line):
             if cell == '.': continue
             cells.add((x,y))
-    final_block = Block(w,h,cells,index)
+    n = len(cells)
+    final_block = Block(w,h,cells,index,n)
     return final_block
 
 def print_block(block):
@@ -47,9 +48,9 @@ def rotate_cw(block):
     origin_cells = { (x-half, y-half) for x,y in block.cells }
     rotated_cells = { (-y, x) for x,y in origin_cells }
     back_cells = { (x+half, y+half) for x,y in rotated_cells }
-    return Block(block.w,block.h,back_cells,block.index)
+    return Block(block.w,block.h,back_cells,block.index,block.n)
 
-input_path = os.environ["INPUT_PATH"] or "input/2025/12.example.txt"
+input_path = os.environ.get("INPUT_PATH", "input/2025/12.example.txt")
 input = open(input_path).read().rstrip()
 input_parts = input.split("\n\n")
 blocks = [parse_block(i, b[1:]) for i,b in enumerate([block.split("\n") for block in input_parts[:-1]])]
@@ -63,9 +64,27 @@ for tree in trees:
     i = 0
     grid = set()
 
-    # TODO: quick check: can the number of # fit in the grid? if not, break (BAD)
-    # TODO: quick check: can the full ### blocks fit? if yes, break (GOOD)
-    # TODO: have we survived this? then the hard general way:
+    tree_space = tree.w * tree.h
+    three_by_three_w = tree.w // 3
+    three_by_three_h = tree.h // 3
+    three_by_three_block_space = three_by_three_w * three_by_three_h
+    block_count = 0
+    needed_cells = 0
+    for block_index, n in tree.blocks.items():
+        block_count += n
+        needed_cells += blocks[block_index].n * n
+
+
+    # quick check: can the number of # fit in the grid? if not, break (BAD)
+    if needed_cells > tree_space:
+        processed_trees += 1
+        continue
+
+    # quick check: can the blocks fit without overlapping? if yes, break (GOOD)
+    if block_count <= three_by_three_block_space:
+        good_trees += 1
+        processed_trees += 1
+        continue
 
     # seed the DFS stack with first todo
     stack = [tree]
