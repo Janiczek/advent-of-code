@@ -7,7 +7,7 @@ import Advent
       -- , unsafeMaybe
     )
 import List.Extra
-import Set
+import Set exposing (Set)
 
 
 
@@ -133,15 +133,50 @@ compute1 input =
 
 computeBarcode1 : Barcode -> Int
 computeBarcode1 barcode =
+  let
+    maxLength : Int
+    maxLength =
+      List.length barcode
+  in
   barcode
     |> findVariants
-    |> Set.fromList
-    |> Set.toList
-    |> List.concatMap makePrefixes
-    |> List.sortBy String.length
-    |> List.Extra.find (tryAtBarcode barcode)
-    |> Advent.unsafeMaybe ("didn't find a program for " ++ Debug.toString barcode)
-    |> String.length
+    --|> Set.fromList
+    --|> Set.toList
+    |> walkVariants 1 maxLength barcode
+
+
+walkVariants : Int -> Int -> Barcode -> List String -> Int
+walkVariants length maxLength barcode variants =
+  if length > maxLength then
+    Debug.todo ("didn't find a program for " ++ Debug.toString barcode)
+
+  else if tryLength Set.empty length variants barcode then
+    length
+
+  else
+    walkVariants (length + 1) maxLength barcode variants
+
+
+tryLength : Set String -> Int -> List String -> Barcode -> Bool
+tryLength seenPrograms length variants barcode =
+  case variants of
+    [] ->
+      False
+
+    v :: vs ->
+      let
+        prefix =
+          String.left length v
+      in
+      if tryAtBarcode barcode prefix then
+        True
+
+      else
+        tryLength
+          (Set.insert v seenPrograms)
+          length
+          vs
+          barcode
 
 
 findVariants : Barcode -> List String
