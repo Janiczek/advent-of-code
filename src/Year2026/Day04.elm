@@ -183,7 +183,7 @@ findVariants : Barcode -> List String
 findVariants barcode =
   barcode
     |> splitToCartesianProduct
-    |> List.Extra.cartesianProduct
+    |> stackSafeCartesianProduct
     |> List.map barcodeToProgram
 
 
@@ -269,7 +269,19 @@ tryAtBarcode barcode program =
 
 compute2 : Input2 -> Output2
 compute2 input =
-  -1
+  input
+    |> List.concat
+    |> computeBarcode1
+
+
+stackSafeCartesianProduct : List (List a) -> List (List a)
+stackSafeCartesianProduct ll =
+  List.foldr
+    (\xs xss ->
+      List.Extra.lift2 (::) xs xss
+    )
+    [ [] ]
+    ll
 
 
 
