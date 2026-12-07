@@ -7,6 +7,7 @@ module Advent exposing
     , pairings
     , program
     , removeNewlinesAtEnds
+    , solveLinearEquations
     , unsafeHead
     , unsafeMaybe
     , unsafeResult
@@ -16,7 +17,7 @@ module Advent exposing
 import Dict exposing (Dict)
 import Grid exposing (Grid)
 import List.Cartesian
-import List.Extra as List
+import List.Extra
 
 
 program :
@@ -309,9 +310,9 @@ logGrid label grid =
                 )
                 (List.range minX maxX)
                 (List.range minY maxY)
-                |> List.groupWhile (\( ( x1, _ ), _ ) ( ( x2, _ ), _ ) -> x1 == x2)
+                |> List.Extra.groupWhile (\( ( x1, _ ), _ ) ( ( x2, _ ), _ ) -> x1 == x2)
                 |> List.map (\( x, xs ) -> x :: xs)
-                |> List.transpose
+                |> List.Extra.transpose
                 |> List.map (List.map Tuple.second >> String.concat)
                 |> String.join "\n"
 
@@ -319,3 +320,230 @@ logGrid label grid =
             Debug.log (data ++ "\n            ") label
     in
     grid
+
+
+{-| Solve a linear system.
+This should work with rectangular matrices, redundant rules, unachored variables.
+
+     2x + y = 5
+      x - y = 1
+
+     A = [[2, 1]
+         ,[1, -1]
+         ]
+     b = [5, 1]
+     -->
+     Just [Just 2, Just 1] --> x = 2, y = 1
+
+
+     x = 5
+     x = 1
+
+     A = [[1]
+         ,[1]
+         ]
+     b = [5, 1]
+     -->
+     Nothing --> inconsistent (contradictory)
+
+
+     x = 5
+     (missing equation for y)
+
+     A = [[1,0]
+         ]
+     b = [5]
+     -->
+     Just [Just 5, Nothing] --> x = 5, y is undetermined
+
+-}
+solveLinearEquations : List (List Float) -> List Float -> Maybe (List (Maybe Float))
+solveLinearEquations a b =
+    let
+        eps =
+            1.0e-9
+
+        numRows =
+            List.length a
+
+        numCols =
+            List.head a
+                |> unsafeMaybe "empty matrix"
+                |> List.length
+
+        forwardAndBackwardElimination :
+            Int
+            -> Dict Int Int
+            -> Int
+            -> List (List Float)
+            -> List Float
+            ->
+                { pivotRow : Int
+                , pivots : Dict Int Int
+                , a : List (List Float)
+                , b : List Float
+                }
+        forwardAndBackwardElimination pivotRow pivots col accA accB =
+            if col >= numCols || pivotRow >= numRows then
+                { pivotRow = pivotRow
+                , pivots = pivots
+                , a = accA
+                , b = accB
+                }
+
+            else
+                let
+                    -- partial pivoting - find row >= pivotRow with largest |A[r][col]|
+                    bestR : Int
+                    bestR =
+                        List.range pivotRow (numRows - 1)
+                            |> List.Extra.maximumBy (\r -> abs (getAt2 accA r col))
+                            |> unsafeMaybe "best R"
+                in
+                -- if whole column was 0, this variable is unanchored
+                if abs (getAt2 accA bestR col) < eps then
+                    forwardAndBackwardElimination
+                        pivotRow
+                        pivots
+                        (col + 1)
+                        accA
+                        accB
+
+                else
+                    let
+                        -- swap bestR and pivotRow
+                        swappedA =
+                            List.Extra.swapAt pivotRow bestR accA
+
+                        swappedB =
+                            List.Extra.swapAt pivotRow bestR accB
+
+                        -- normalize pivotRow so A[pivotRow][col] is 1.0
+                        pivotVal =
+                            getAt2 swappedA pivotRow col
+
+                        normalizedA =
+                            List.foldl
+                                (\c foldA -> updateAt2 foldA pivotRow c (\v -> v / pivotVal))
+                                swappedA
+                                (List.range col (numCols - 1))
+
+                        normalizedB =
+                            updateAt swappedB pivotRow (\v -> v / pivotVal)
+
+                        -- eliminate the column in all other rows (above and below)
+                        ( eliminatedA, eliminatedB ) =
+                            List.foldl
+                                (\r ( foldA, foldB ) ->
+                                    let
+                                        factor =
+                                            getAt2 foldA r col
+                                    in
+                                    if r /= pivotRow && abs factor > eps then
+                                        ( List.foldl
+                                            (\c innerFoldA ->
+                                                updateAt2
+                                                    innerFoldA
+                                                    r
+                                                    c
+                                                    (\v -> v - factor * getAt2 innerFoldA pivotRow c)
+                                            )
+                                            foldA
+                                            (List.range col (numCols - 1))
+                                        , updateAt
+                                            foldB
+                                            r
+                                            (\v -> v - factor * getAt foldB pivotRow)
+                                        )
+
+                                    else
+                                        ( foldA, foldB )
+                                )
+                                ( normalizedA, normalizedB )
+                                (List.range 0 (numRows - 1))
+                    in
+                    forwardAndBackwardElimination
+                        (pivotRow + 1)
+                        (Dict.insert col pivotRow pivots)
+                        (col + 1)
+                        eliminatedA
+                        eliminatedB
+
+        eliminated =
+            forwardAndBackwardElimination 0 Dict.empty 0 a b
+    in
+    -- Check for contradictory rules
+    if
+        List.any
+            (\r -> abs (getAt eliminated.b r) > eps)
+            (List.range eliminated.pivotRow (numRows - 1))
+    then
+        Nothing
+
+    else
+        -- Extract solutions (Nothing for unanchored variables)
+        Dict.foldl
+            (\col r acc ->
+                let
+                    hasFreeVars =
+                        List.any
+                            (\c -> abs (getAt2 eliminated.a r c) > eps)
+                            (List.range (col + 1) (numCols - 1))
+                in
+                if hasFreeVars then
+                    acc
+
+                else
+                    List.Extra.setAt col (Just (getAt eliminated.b r)) acc
+            )
+            (List.repeat numCols Nothing)
+            eliminated.pivots
+            |> Just
+
+
+getAt : List Float -> Int -> Float
+getAt a i =
+    a
+        |> List.Extra.getAt i
+        |> unsafeMaybe ("getAt: i " ++ Debug.toString i)
+
+
+getAt2 : List (List Float) -> Int -> Int -> Float
+getAt2 a i j =
+    a
+        |> List.Extra.getAt i
+        |> unsafeMaybe ("getAt2: i " ++ Debug.toString i)
+        |> List.Extra.getAt j
+        |> unsafeMaybe ("getAt2: j " ++ Debug.toString j)
+
+
+setAt : List Float -> Int -> Float -> List Float
+setAt a i v =
+    a
+        |> List.Extra.setAt i v
+
+
+setAt2 : List (List Float) -> Int -> Int -> Float -> List (List Float)
+setAt2 a i j v =
+    a
+        |> List.Extra.updateAt i
+            (\inner ->
+                inner
+                    |> List.Extra.setAt j v
+            )
+
+
+updateAt : List Float -> Int -> (Float -> Float) -> List Float
+updateAt a i fn =
+    a
+        |> List.Extra.updateAt i fn
+
+
+updateAt2 : List (List Float) -> Int -> Int -> (Float -> Float) -> List (List Float)
+updateAt2 a i j fn =
+    a
+        |> List.Extra.updateAt i
+            (\inner ->
+                inner
+                    |> List.Extra.updateAt j fn
+            )
