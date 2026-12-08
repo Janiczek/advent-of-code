@@ -1,4 +1,4 @@
-module Year2026.Day08 exposing (Input1, Input2, Output1, Output2, compute1, compute2, input_, main, parse1, parse2, tests1, tests2)
+module Year2026.Day08 exposing (Input1, Input2, Output1, Output2, compute1, compute2, input_, main, parse1, parse2, revTriangle, tests1, tests2, triangle)
 
 import Advent
   exposing
@@ -67,90 +67,109 @@ parse2 string =
 
 compute1 : Input1 -> Output1
 compute1 input =
-  let
-    neededLength_ : Int
-    neededLength_ =
-      neededLength input
-
-    longEnoughString : String
-    longEnoughString =
-      growPassword 1 neededLength_ input.seed
-  in
-  longEnoughString
-    |> String.slice (input.start - 1) neededLength_
-
-
-growPassword : Int -> Int -> String -> String
-growPassword len neededLen seed =
-  let
-    _ =
-      Debug.log "grow password" ( len, seed )
-  in
-  if String.length seed >= neededLen then
-    seed
-
-  else
-    let
-      pos =
-        len - 1
-
-      addition =
-        seed
-          |> String.slice pos (pos + len)
-          |> Debug.log "taken"
-          |> String.reverse
-          |> Debug.log "addition"
-
-      newSeed =
-        seed ++ addition
-    in
-    growPassword (len + 1) neededLen newSeed
-
-
-neededLength : Input1 -> Int
-neededLength i =
-  -- 60, 8 -> 67
-  -- 1, 8 -> 8
-  i.start + i.length - 1
+  reallyCompute input
 
 
 compute2 : Input2 -> Output2
 compute2 input =
   let
     realInput =
-      { input | start = input.start + 1000000000000 }
-
-    supposedLengthNeeded =
-      neededLength realInput
-        |> Debug.log "supposed length needed"
-
-    itersNeeded =
-      revTriangle supposedLengthNeeded
-        |> Debug.log "iters needed"
-
-    lengthNeeded =
-      (itersNeeded * 2)
-        |> Debug.log "length needed"
+      { input | start = input.start + 100000000000000 }
   in
-  "yyy"
+  reallyCompute realInput
 
 
+reallyCompute : Input1 -> Output1
+reallyCompute input =
+  List.range (input.start - 1) (input.start + input.length - 2)
+    |> List.map (charAt input.seed (String.length input.seed))
+    |> String.fromList
+
+
+charAt : String -> Int -> Int -> Char
+charAt seed seedLen n =
+  if n < seedLen then
+    seed
+      |> String.dropLeft n
+      |> String.uncons
+      |> Advent.unsafeMaybe "uncons"
+      |> Tuple.first
+
+  else
+    let
+      x =
+        n - seedLen + 1
+
+      batch =
+        revTriangle x
+
+      startOfBatch =
+        triangle (batch - 1) + 1
+
+      positionInBatch =
+        x - startOfBatch
+
+      fromEnd =
+        batch - positionInBatch - 1
+
+      index =
+        batch - 1 + fromEnd
+    in
+    charAt seed seedLen index
+
+
+triangle : Int -> Int
+triangle n =
+  if n < 0 then
+    -1
+
+  else
+    (toFloat n * toFloat (n + 1) / 2)
+      |> round
+
+
+{-|
+
+     triangle 5 = 15
+     revTriangle 14 = 5
+     revTriangle 15 = 5
+     revTriangle 16 = 6
+
+-}
 revTriangle : Int -> Int
 revTriangle n =
-  -- TODO assuming +/- doesn't matter
+  -- Quadratic:
   -- T(steps) = steps(steps+1)/2 = n
   -- -> steps^2 + steps = 2n
   -- -> steps^2 + steps - 2n = 0
-  let
-    ( a, b, c ) =
-      ( 1, 1, -2 * toFloat n )
-  in
-  -- sqrt (1 - 8 * c) / 2 - 1
-  round (-b + sqrt (b * b - 4 * a * c) / 2 / a)
+  if n < 0 then
+    0
+
+  else
+    let
+      ( a, b, c ) =
+        ( 1, 1, -2 * toFloat n )
+
+      quadraticRoot =
+        (-b + sqrt (b * b - 4 * a * c)) / 2 / a
+    in
+    ceiling quadraticRoot
 
 
 
 -- 4. TESTS (uh-oh, is this problem a hard one?)
+
+
+exampleTest : String -> Int -> Int -> String -> Test Input1 Output1
+exampleTest name start length expected =
+  Test name
+    ("Seed: abcde\nPassword start: "
+      ++ String.fromInt start
+      ++ "\nPassword length: "
+      ++ String.fromInt length
+    )
+    Nothing
+    expected
 
 
 tests1 : List (Test Input1 Output1)
@@ -165,6 +184,14 @@ Password length: 8
       )
       Nothing
       "dceacbed"
+
+  -- just the part appended in each step (boundaries of T(n))
+  , exampleTest "appended in step 6" 21 6 "cdebca"
+  , exampleTest "appended in step 7" 27 7 "accdebc"
+  , exampleTest "appended in step 8" 34 8 "deaccdeb"
+  , exampleTest "appended in step 9" 42 9 "bedeaccde"
+  , exampleTest "appended in step 10" 51 10 "acbedeaccd"
+  , exampleTest "appended in step 11" 61 11 "ceacbedeacc"
   ]
 
 
