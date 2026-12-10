@@ -1,5 +1,7 @@
 module Grid exposing
-  ( Grid
+  ( Dir(..)
+  , Grid
+  , Neighbours(..)
   , addPosition
   , all
   , allNeighbourPositions
@@ -10,15 +12,18 @@ module Grid exposing
   , at
   , atOrDefault
   , defaultFn
+  , deltaToDir
   , diagonalNeighbourPositions
   , diagonalNeighbours
   , diagonalNeighboursOrDefault
   , diagonalNeighboursWithPositions
+  , dirToDelta
   , filter
   , from2DList
   , from2DListWithOrigin
   , fromDict
   , fromList
+    -- TODO , fromString
   , getByDeltas
   , getByDeltasOrDefault
   , init
@@ -28,14 +33,23 @@ module Grid exposing
   , orthogonalNeighbourPositions
   , orthogonalNeighbours
   , orthogonalNeighboursOrDefault
+  , orthogonalNeighboursWithDirections
   , orthogonalNeighboursWithPositions
+  , pathToDirs
+  , print
   , set
+  , shortestPath
+  , size
   , toDict
   , toList
   )
 
+import AStar
 import Dict exposing (Dict)
-import Dict.Extra as Dict
+import Dict.Extra
+import List.Cartesian
+import List.Extra
+import Set exposing (Set)
 
 
 type Grid a
@@ -43,6 +57,23 @@ type Grid a
       { default : ( Int, Int ) -> a
       , dict : Dict ( Int, Int ) a
       }
+
+
+type Neighbours
+  = AllNeighbours
+  | DiagonalNeighbours
+  | OrthogonalNeighbours
+
+
+type Dir
+  = Left
+  | Right
+  | Up
+  | Down
+  | UpLeft
+  | UpRight
+  | DownLeft
+  | DownRight
 
 
 init : (( Int, Int ) -> a) -> Grid a
@@ -222,6 +253,24 @@ orthogonalNeighboursWithPositions position grid =
         )
 
 
+orthogonalNeighboursWithDirections : ( Int, Int ) -> Grid a -> List ( Dir, a )
+orthogonalNeighboursWithDirections ( x, y ) grid =
+  orthogonalNeighboursWithPositions ( x, y ) grid
+    |> List.map
+        (\( ( nx, ny ), obj ) ->
+          let
+            delta =
+              ( nx - x, ny - y )
+          in
+          case Dict.get delta deltaToDir of
+            Nothing ->
+              Debug.todo "o.neighbours - delta to dir?"
+
+            Just dir ->
+              ( dir, obj )
+        )
+
+
 allNeighbourPositions : ( Int, Int ) -> List ( Int, Int )
 allNeighbourPositions pos =
   List.map (addPosition pos) allNeighbours_
@@ -264,9 +313,223 @@ all pred (Grid g) =
 
 dictAll : (comparable -> val -> Bool) -> Dict comparable val -> Bool
 dictAll pred dict =
-  not <| Dict.any (\pos v -> not <| pred pos v) dict
+  not <| Dict.Extra.any (\pos v -> not <| pred pos v) dict
 
 
 member : ( Int, Int ) -> Grid a -> Bool
 member pos (Grid g) =
   Dict.member pos g.dict
+
+
+shortestPath :
+  Neighbours
+  -> (( Int, Int ) -> ( Int, Int ) -> a -> Bool)
+  -> ( Int, Int )
+  -> ( Int, Int )
+  -> Grid a
+  -> Maybe (List ( Int, Int ))
+shortestPath ns isOkMove from to grid =
+  let
+    nsFunction =
+      case ns of
+        AllNeighbours ->
+          allNeighboursWithPositions
+
+        OrthogonalNeighbours ->
+          orthogonalNeighboursWithPositions
+
+        DiagonalNeighbours ->
+          diagonalNeighboursWithPositions
+
+    movesFrom : ( Int, Int ) -> Set ( Int, Int )
+    movesFrom from_ =
+      grid
+        |> nsFunction from_
+        |> List.filterMap
+            (\( to_, obj ) ->
+              if isOkMove from_ to_ obj then
+                Just to_
+
+              else
+                Nothing
+            )
+        |> Set.fromList
+  in
+  AStar.findPath
+    AStar.straightLineCost
+    movesFrom
+    from
+    to
+
+
+deltaToDir : Dict ( Int, Int ) Dir
+deltaToDir =
+  [ Right
+  , Left
+  , Up
+  , Down
+  , UpLeft
+  , DownLeft
+  , UpRight
+  , DownRight
+  ]
+    |> List.map (\dir -> ( dirToDelta dir, dir ))
+    |> Dict.fromList
+
+
+pathToDirs : List ( Int, Int ) -> List Dir
+pathToDirs path =
+  path
+    |> List.Extra.groupsOfWithStep 2 1
+    |> List.map
+        (\group ->
+          case group of
+            [ ( x1, y1 ), ( x2, y2 ) ] ->
+              case Dict.get ( x2 - x1, y2 - y1 ) deltaToDir of
+                Nothing ->
+                  Debug.todo "pathToDirs: Unexpected XY diff"
+
+                Just dir ->
+                  dir
+
+            _ ->
+              Debug.todo "unexpected group (not a pair)"
+        )
+
+
+print : (a -> Char) -> Grid a -> String
+print objToChar grid =
+  let
+    dict =
+      toDict grid
+
+    { minX, maxX, minY, maxY } =
+      size grid
+  in
+  List.Cartesian.map2
+    (\x y ->
+      ( ( x, y )
+      , Dict.get ( x, y ) dict
+          |> Maybe.map (objToChar >> String.fromChar)
+          |> Maybe.withDefault " "
+      )
+    )
+    (List.range minX maxX)
+    (List.range minY maxY)
+    |> List.Extra.groupWhile
+        (\( ( x1, _ ), _ ) ( ( x2, _ ), _ ) ->
+          x1 == x2
+        )
+    |> List.map (\( x, xs ) -> x :: xs)
+    |> List.Extra.transpose
+    |> List.map (List.map Tuple.second >> String.concat)
+    |> String.join "\n"
+
+
+dirToDelta : Dir -> ( Int, Int )
+dirToDelta dir =
+  case dir of
+    Right ->
+      ( 1, 0 )
+
+    Left ->
+      ( -1, 0 )
+
+    Up ->
+      ( 0, -1 )
+
+    Down ->
+      ( 0, 1 )
+
+    UpLeft ->
+      ( -1, -1 )
+
+    DownLeft ->
+      ( -1, 1 )
+
+    UpRight ->
+      ( 1, -1 )
+
+    DownRight ->
+      ( 1, 1 )
+
+
+size :
+  Grid a
+  ->
+    { width : Int
+    , height : Int
+    , minX : Int
+    , maxX : Int
+    , minY : Int
+    , maxY : Int
+    }
+size grid =
+  let
+    dict : Dict ( Int, Int ) a
+    dict =
+      toDict grid
+
+    allPos : List ( Int, Int )
+    allPos =
+      Dict.keys dict
+
+    xs_ : List Int
+    xs_ =
+      List.map Tuple.first allPos
+
+    ys_ : List Int
+    ys_ =
+      List.map Tuple.second allPos
+
+    minX : Int
+    minX =
+      case List.minimum xs_ of
+        Nothing ->
+          Debug.todo "minX"
+
+        Just min ->
+          min
+
+    maxX : Int
+    maxX =
+      case List.maximum xs_ of
+        Nothing ->
+          Debug.todo "maxX"
+
+        Just max ->
+          max
+
+    minY : Int
+    minY =
+      case List.minimum ys_ of
+        Nothing ->
+          Debug.todo "minY"
+
+        Just min ->
+          min
+
+    maxY : Int
+    maxY =
+      case List.maximum ys_ of
+        Nothing ->
+          Debug.todo "maxY"
+
+        Just max ->
+          max
+
+    width : Int
+    width =
+      maxX - minX + 1
+
+    height : Int
+    height =
+      maxY - minY + 1
+  in
+  { minX = minX
+  , maxX = maxX
+  , minY = minY
+  , maxY = maxY
+  , width = width
+  , height = height
+  }
